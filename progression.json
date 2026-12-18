@@ -1,0 +1,33 @@
+{
+  "xp": { "base": 100, "step": 60, "exp": 1.35 },
+  "xpPerRun": { "scoreDiv": 10, "kiss": 5, "golden": 50, "dragonfly": 5 },
+  "titles": [
+    [1, "Pond Princess"], [3, "Lily Lady"], [5, "Ribbit Royalty"], [8, "Frog Whisperer"],
+    [12, "Duchess of the Marsh"], [16, "Countess of Croaks"], [20, "Queen of the Pond"],
+    [30, "Empress of Everything Green"], [40, "Legendary Frog Kisser"]
+  ],
+  "unlocks": [
+    { "level": 1, "type": "outfit", "id": "blush" },
+    { "level": 1, "type": "tiara", "id": "classic" },
+    { "level": 1, "type": "trail", "id": "hearts" },
+    { "level": 2, "type": "outfit", "id": "casual" },
+    { "level": 3, "type": "trail", "id": "sparkles" },
+    { "level": 4, "type": "tiara", "id": "hearts" },
+    { "level": 5, "type": "outfit", "id": "lilac" },
+    { "level": 6, "type": "trail", "id": "petals" },
+    { "level": 7, "type": "outfit", "id": "mint" },
+    { "level": 9, "type": "tiara", "id": "flowers" },
+    { "level": 10, "type": "outfit", "id": "night" },
+    { "level": 12, "type": "trail", "id": "bubbles" },
+    { "level": 13, "type": "tiara", "id": "pearls" },
+    { "level": 15, "type": "outfit", "id": "gold" },
+    { "level": 18, "type": "trail", "id": "stars" },
+    { "level": 20, "type": "outfit", "id": "rose" },
+    { "level": 25, "type": "tiara", "id": "crown" },
+    { "story": true, "type": "outfit", "id": "christmas" }
+  ],
+  "trails": {
+    "hearts": "Heart trail", "sparkles": "Sparkle trail", "petals": "Petal trail",
+    "bubbles": "Bubble trail", "stars": "Star trail"
+  }
+}

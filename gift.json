@@ -1,0 +1,27 @@
+{
+  "teaser": "NEEDS TO BE FILLED IN",
+  "title": "NEEDS TO BE FILLED IN",
+  "subtitle": "NEEDS TO BE FILLED IN",
+  "date": "NEEDS TO BE FILLED IN",
+  "time": "NEEDS TO BE FILLED IN",
+  "venue": "NEEDS TO BE FILLED IN",
+  "seats": "NEEDS TO BE FILLED IN",
+  "note": "NEEDS TO BE FILLED IN",
+  "link": {
+    "label": "",
+    "url": ""
+  },
+  "ethanLines": [
+    "Hey you 😊",
+    "Turns out the prince was me all along.",
+    "Thanks for kissing every frog in the kingdom to find me.",
+    "Now... I've got a present for you, Amy 🎁"
+  ],
+  "prince": {
+    "hair": "#3a2a20",
+    "hairHi": "#6b4c36",
+    "eyes": "#4a2f1f",
+    "suit": "#1f2d4f",
+    "tie": "#8c1c3a"
+  }
+}
