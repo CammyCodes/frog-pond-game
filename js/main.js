@@ -1,423 +1,107 @@
-import { audio } from './audio.js';
-import { Story } from './story.js';
-import { Endless } from './endless.js';
-import { GiftScene } from './gift.js';
-import { Profile, PROG, loadProgression, fetchLeaderboard, fetchGift, xpForNext, levelFromXp, titleFor, isUnlocked } from './profile.js';
-import { drawAmy, OUTFITS, TIARAS } from './art.js';
+// Amy & the Frog Party: title, wardrobe, map, finale.
+import { $, scene, newScene, el, spr, btn, txt, talk, bubble, burst, confetti, pokable, pt, rnd, pick, HU, U, save, store } from './core.js';
+import { preload, unlock, play, song, duck, toggle } from './sound.js';
+import { GAMES, WEARS } from './games.js';
 
-const $ = (id) => document.getElementById(id);
-const canvas = $('game');
-const ctx = canvas.getContext('2d');
-let W = 0, H = 0;
+const SKINS = [['glitters', 'Glitters', 'The Taylor outfit. Fringe, boots, everything.'], ['princess', 'Princess', 'Classic. Pink. Extremely crowned.'], ['stripes', 'Stripes', 'The good shirt.'], ['berry', 'Berry', 'Berry approves of this one.'], ['snow', 'Snow', 'Ho ho hop.']];
+const amyS = (p = 'idle') => `amy-${save.skin}-${p}`;
+let gift = {};
+const filled = (v) => v && !/NEEDS TO BE/i.test(v);
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const quit = () => { const b = el('', 12, null, null, '✕', scene.el, 'button'); b.className = 'rnd'; b.style.left = 'calc(var(--u)*12)'; b.style.top = 'calc(var(--u)*12 + env(safe-area-inset-top))'; b.setAttribute('aria-label', 'Back to the pond'); b.onclick = () => { play('tap'); map(); }; };
+function amySprite(x, y, w, cls = 'bob') { const a = spr(amyS(), x, y, w, cls); return a.tap(() => { a.base = amyS(); a.face(amyS('happy'), 800).anim('jump'); play('giggle'); burst(x, y - w, save.skin === 'glitters' ? 'star' : 'heart', 8); }); }
 
-function resize() {
-  const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-  W = window.innerWidth; H = window.innerHeight;
-  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  $('rotate').classList.toggle('hidden', !(W > H && H < 500));
+// ---------------------------------------------------------------- title
+function title() {
+  const s = newScene('day', 52); song('party');
+  spr('t-cloud', 70, 90, 110, 'float'); spr('t-cloud', 330, 130, 84, 'float');
+  const l = el('', null, 92, null, '<div style="font-size:calc(var(--u)*70)">Amy</div><div style="font-size:calc(var(--u)*29);color:#a07be0;margin:.12em 0">&amp; the</div><div style="font-size:calc(var(--u)*56)">Frog Party</div>'); l.className = 'logo pop';
+  const y = HU * .62; const put = (id, x, yy, w) => { spr('t-pad', x, yy + w * .16, w * 1.3); pokable(spr(`f-${id}-n`, x, yy, w, 'bob'), id); };
+  put('shroomie', 80, y - 26, 86); put('toast', 312, y - 22, 88); put('buzz', 52, y + 96, 80); put('berry', 336, y + 100, 90);
+  spr('t-lily', 195, y + 82, 200); amySprite(195, y + 60, 128);
+  btn('Play!', HU - 96, () => (save.seen ? map() : wardrobe(true)), 'beat').style.zIndex = 9;
+  const c = el('', 0, HU - 26, 390, 'credits', s.el, 'button'); c.className = 'el'; c.style.cssText += 'font-size:calc(var(--u)*13);opacity:.75;text-align:center'; c.onclick = credits;
 }
-window.addEventListener('resize', resize);
-resize();
-
-let profile = null, gift = {};
-let scene = null; // { kind, obj }
-let paused = false;
-const desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-if (desktop) document.getElementById('hint').textContent = 'Arrow keys or WASD to hop · Space hops forward · Esc pauses';
-window.__fp = { get scene() { return scene; } }; // for automated playtests
-
-// ------------------------------------------------ helpers
-const SCREENS = ['s-title', 's-name', 's-intro', 's-pause', 's-over', 's-profile', 's-board', 's-ticket'];
-function show(...ids) { for (const s of SCREENS) $(s).classList.toggle('hidden', !ids.includes(s)); }
-function hud(on) { $('hud').classList.toggle('hidden', !on); if (!on) $('combo').classList.add('hidden'); }
-const look = () => ({ ...profile.equipped });
-let toastTimer;
-function toast(text) {
-  const t = $('toast');
-  t.textContent = text; t.classList.add('hidden'); void t.offsetWidth; t.classList.remove('hidden');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3000);
-}
-function unlockName(key) {
-  const [type, id] = key.split(':');
-  if (type === 'outfit') return '👗 ' + OUTFITS[id].name;
-  if (type === 'tiara') return '👑 ' + TIARAS[id].name;
-  return '✨ ' + PROG.trails[id];
-}
-const fmt = (n) => n.toLocaleString('en-GB');
-
-// ------------------------------------------------ UI bridge for scenes
-let comboTimer;
-const ui = {
-  hud(o) {
-    if (scene && scene.kind === 'story') {
-      $('hud-mid').innerHTML = `💋 ${o.kisses || 0}<small>frogs kissed</small>`;
-      $('hud-right').textContent = '';
-    } else if (scene && scene.kind === 'endless') {
-      $('hud-mid').innerHTML = `${fmt(o.score)}<small>best ${fmt(Math.max(profile.stats.bestScore, o.score))}</small>`;
-      $('hud-right').textContent = '♥'.repeat(Math.max(0, o.hearts)) + '♡'.repeat(Math.max(0, 3 - o.hearts));
-    }
-  },
-  toast,
-  combo(mult) {
-    const c = $('combo');
-    c.textContent = `Kiss combo ×${mult % 1 ? mult.toFixed(1) : mult}`;
-    c.classList.remove('hidden', 'bump'); void c.offsetWidth; c.classList.add('bump');
-    clearTimeout(comboTimer); comboTimer = setTimeout(() => c.classList.add('hidden'), 1800);
-  },
-  dialogue(who, lines, done) { dialogue(who, lines, done); },
-  openGift(kisses) { startGift(kisses); },
-};
-
-// ------------------------------------------------ dialogue (typewriter)
-let dlg = null;
-function dialogue(who, lines, done) {
-  hud(false);
-  $('dialogue').classList.remove('hidden');
-  $('dlg-who').textContent = who;
-  $('dlg-btn').classList.add('hidden');
-  $('dlg-more').classList.remove('hidden');
-  dlg = { lines, i: 0, shown: 0, done, timer: null };
-  typeLine();
-}
-function typeLine() {
-  const d = dlg, chars = Array.from(d.lines[d.i]);
-  d.shown = 0;
-  clearInterval(d.timer);
-  d.timer = setInterval(() => {
-    d.shown++;
-    $('dlg-text').textContent = chars.slice(0, d.shown).join('');
-    if (d.shown % 3 === 0) audio.tone('sine', 520 + Math.random() * 80, 480, 0.04, 0.04);
-    if (d.shown >= chars.length) { clearInterval(d.timer); lineDone(); }
-  }, 38);
-}
-function lineDone() {
-  if (dlg.i === dlg.lines.length - 1) { $('dlg-more').classList.add('hidden'); $('dlg-btn').classList.remove('hidden'); }
-}
-function advance() {
-  if (!dlg) return;
-  const chars = Array.from(dlg.lines[dlg.i]);
-  if (dlg.shown < chars.length) { dlg.shown = chars.length; clearInterval(dlg.timer); $('dlg-text').textContent = dlg.lines[dlg.i]; lineDone(); return; }
-  if (dlg.i < dlg.lines.length - 1) { dlg.i++; audio.click(); typeLine(); }
-}
-$('dialogue').addEventListener('pointerdown', (e) => { if (e.target.id !== 'dlg-btn') advance(); });
-$('dlg-btn').addEventListener('click', () => {
-  const done = dlg.done; dlg = null;
-  $('dialogue').classList.add('hidden');
-  done();
-});
-
-// ------------------------------------------------ scenes
-function titleScene() {
-  paused = false;
-  hud(false);
-  $('dialogue').classList.add('hidden');
-  const s = new Story({ look: look(), demo: true });
-  scene = { kind: 'title', obj: s };
-  $('who-name').textContent = profile.name;
-  show('s-title');
-  audio.playMusic('pond');
+function credits() {
+  const v = el('veil', null, null, null), c = el('card', null, 150, null, '<h2>Credits</h2><p style="font-size:calc(var(--u)*15)">Made for Amy by Ethan, with some help.<br>Idea by Mags.<br><br>Music: “Daily Beetle”, “Fluffing a Duck” and “Somewhere Sunny” by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0<br>creativecommons.org/licenses/by/4.0<br>(shortened and looped)<br><br>Sounds: CC0 recordings from OpenGameArt.org</p>'); v.onclick = c.onclick = () => { v.remove(); c.remove(); };
 }
 
-const INTRO = [
-  'Once upon a time, in a kingdom of lily pads and fireflies, there lived <span class="em">Princess Amy</span>',
-  'Word around the pond was that one of the frogs was really a <b>prince in disguise</b>…',
-  'There was only one way to find out. <span class="em">Kiss them all 💋</span>',
-];
-let introIx = 0;
-function startIntro() {
-  introIx = 0;
-  $('intro-text').innerHTML = INTRO[0];
-  $('b-intro-next').textContent = 'Next';
-  show('s-intro');
-}
-$('b-intro-next').addEventListener('click', () => {
-  audio.click();
-  introIx++;
-  if (introIx >= INTRO.length) return startStory();
-  $('intro-text').innerHTML = INTRO[introIx];
-  if (introIx === INTRO.length - 1) $('b-intro-next').textContent = "Let's hop! 🐸";
-});
-
-function startStory() {
-  paused = false;
-  const s = new Story({ look: look(), gift, ui });
-  scene = { kind: 'story', obj: s };
-  show();
-  hud(true);
-  ui.hud({ kisses: 0 });
-  const h = $('hint'); h.classList.add('hidden'); void h.offsetWidth; h.classList.remove('hidden');
-  setTimeout(() => toast('Pond 1 · Lily Lane'), 300);
-  audio.playMusic('pond');
+// ---------------------------------------------------------------- wardrobe
+function wardrobe(first) {
+  const s = newScene('lilac'); let i = Math.max(0, SKINS.findIndex((k) => k[0] === save.skin)); const y = HU * .64;
+  txt(first ? 'Party tonight!<br>What are you wearing?' : 'Wardrobe', 66, first ? 28 : 34, '#8d6bd0'); spr('t-pad', 195, y + 30, 290); const a = amySprite(195, y, 214); const nm = txt('', y + 44, 36, '#e0609a'), ds = txt('', y + 86, 17);
+  const show = () => { const k = SKINS[i]; save.skin = k[0]; store(); a.base = null; a.set(amyS()).anim('jump'); nm.textContent = k[1]; ds.textContent = k[2]; burst(195, y - 150, k[0] === 'glitters' ? 'star' : 'heart', 20, { v: 1.3 }); play(k[0] === 'glitters' ? 'ting' : 'paper'); };
+  const arrow = (t, x, d) => { const b = el('', x, y - 150, null, t, s.el, 'button'); b.className = 'rnd'; b.style.fontSize = 'calc(var(--u)*30)'; b.setAttribute('aria-label', d < 0 ? 'Previous outfit' : 'Next outfit'); b.onclick = () => { i = (i + d + SKINS.length) % SKINS.length; show(); }; }; arrow('‹', 14, -1); arrow('›', 332, 1);
+  s.every(420, () => save.skin === 'glitters' && burst(195 + rnd(-60, 60), y - rnd(20, 230), 'star', 1, { v: .2, c: pick(['#fff', '#cfe0ff', '#ffe9a8']) }));
+  btn(first ? 'Wear this!' : 'Done', HU - 78, () => (first ? intro() : map())); show();
 }
 
-function startEndless() {
-  paused = false;
-  const e = new Endless({ look: look(), ui, onGameOver: gameOver });
-  scene = { kind: 'endless', obj: e };
-  show();
-  hud(true);
-  e.hud();
-  audio.track = null;
-  audio.playMusic('endless');
-  if (!profile.stats.runs) { const h = $('hint'); h.classList.add('hidden'); void h.offsetWidth; h.classList.remove('hidden'); }
+// ---------------------------------------------------------------- intro
+async function intro() {
+  newScene('day', 50); const y = HU * .72; spr('t-pad', 110, y + 22, 190); spr('t-lily', 300, y + 40, 150); const t = spr('f-toast-n', 110, y, 150, 'bob'); const a = amySprite(300, y + 20, 108); a.set(amyS('idle'));
+  await talk(t, [['f-toast-h', 'Amy! You made it to the Frog Party!'], ['f-toast-n', 'I am Sir Toast. I’m in charge, because of the toast.'], ['f-toast-o', 'Big news. One frog in this pond is secretly a <span style="color:#e0609a">prince</span>.'], ['f-toast-s', 'We tried kissing everybody to find him. It was a long afternoon.'], ['f-toast-n', 'So! Win our six party games and we’ll tell you everything we know.']]);
+  save.seen = true; store(); map();
 }
 
-let storyKisses = 0;
-function startGift(kisses) {
-  storyKisses = kisses;
-  hud(false);
-  show();
-  const g = new GiftScene({ gift, onReveal: reveal });
-  scene = { kind: 'gift', obj: g };
-  audio.playMusic('romance');
+// ---------------------------------------------------------------- the pond (map)
+const ORDER = ['tower', 'bath', 'flies', 'choir', 'dress', 'kiss'];
+function map(justWon) {
+  const s = newScene('day', 13); song('party'); const n = ORDER.filter((k) => save.done[k]).length; const h = el('', null, null, null, `Clues ${n} / 6`, s.el, 'button'); h.className = 'hud'; h.onclick = clues;
+  const top = 178, gap = (HU - 330) / 2.25;
+  ORDER.forEach((k, i) => { const g = GAMES[k], x = i % 2 ? 292 : 98, y = top + Math.floor(i / 2) * gap + (i % 2 ? 26 : 0) + 20; spr('t-pad', x, y + 16, 150); const f = spr(`f-${g.host}-${save.done[k] ? 'h' : 'n'}`, x, y, 104, 'bob'); f.el.style.animationDelay = i * .2 + 's'; const l = el('', x, y + 16, null, (save.done[k] ? '★ ' : '') + g.name); l.className = 'lab' + (save.done[k] ? ' done' : ''); f.tap(() => { f.anim('jump'); play('ribbit'); setTimeout(() => s.alive && start(k), 330); }); if (justWon === k) { burst(x, y - 60, 'star', 20); } });
+  const a = amySprite(n === 6 ? 168 : 195, HU - 22, 88); a.z(6);
+  const w = el('', 14, HU - 62, null, 'Outfits', s.el, 'button'); w.className = 'btn sm lil'; w.style.cssText += 'left:calc(var(--u)*14);transform:none'; w.onclick = () => { play('tap'); wardrobe(); };
+  spot(s, 372, HU - 150);
+  if (n === 6) { const b = btn(save.ended ? 'The prince again!' : 'Find the prince!', HU - 62, finale, 'sm beat'); b.style.cssText += 'left:auto;right:calc(var(--u)*12);transform:none;animation:none'; if (justWon && !save.ended) setTimeout(() => s.alive && bubble("I know who it is!", 168, HU - 150, 3500), 700); }
+}
+/** Ethan-frog spying from behind the reeds. */
+function spot(s, x, y) { const f = spr('f-tie-n', x + 44, y, 74); spr('t-reed', x + 6, y + 14, 66); let out = false; const peek = async () => { if (out) return; out = true; await f.move(x - 14, y, 500); await s.wait(1700); await f.move(x + 44, y, 400, 'ease-in'); out = false; }; s.every(6500, peek); setTimeout(() => s.alive && peek(), 1800); f.tap(() => { f.face('f-tie-o', 900).anim('shake'); play('oops'); bubble(pick(['You saw nothing.', 'I’m a reed.', 'Not a prince! Bye!', '*adjusts tie*']), x - 20, y - 78, 1500); }); }
+function clues() { play('paper'); const got = ORDER.filter((k) => save.done[k]).map((k) => `<p style="margin:.5em 0">${GAMES[k].clue}</p>`).join('') || '<p>None yet. Go and win something!</p>'; const v = el('veil', null, null, null), c = el('card pop', null, 130, null, `<h2>About the prince</h2>${got}`); v.onclick = c.onclick = () => { v.remove(); c.remove(); }; }
+
+async function start(k) {
+  const g = GAMES[k], s = newScene(g.bg, g.water); song('silly', .24); quit(); const c = el('card pop', null, HU * .3, null, `<h2>${g.name}</h2><p>${g.how}</p><div style="height:calc(var(--u)*76)"></div>`); const f = spr(`f-${g.host}-h`, 195, HU * .3 + 6, 128, 'bob').z(31); btn('Go!', null, async () => { c.remove(); f.el.remove(); const line = await g.run(); if (s.alive) won(k, line); }, '', c).style.bottom = 'calc(var(--u)*18)';
+}
+function won(k, line) {
+  const g = GAMES[k], first = !save.done[k]; save.done[k] = 1; store(); play('bell'); confetti(3); el('veil', null, null, null);
+  const c = el('card pop', null, HU * .34, null, `<h2>${pick(['Brilliant!', 'Ribbiting!', 'Toad-ally won!', 'Un-frog-ettable!'])}</h2><p>${line}</p>${first ? `<p style="background:#fff0bf;border-radius:calc(var(--u)*16);padding:calc(var(--u)*10);margin-top:calc(var(--u)*12)"><span style="font-size:.78em;color:#b48a3a">CLUE ABOUT THE PRINCE</span><br>${g.clue}</p>` : ''}<div style="height:calc(var(--u)*78)"></div>`);
+  const a = spr(amyS('happy'), 195, HU * .34 + 10, 104, 'bob').z(31); a.anim('jump'); btn('Back to the pond', null, () => map(k), 'sm', c).style.bottom = 'calc(var(--u)*20)';
 }
 
-async function reveal() {
-  const g = gift;
-  $('t-title').textContent = g.title || 'A night out';
-  $('t-sub').textContent = g.subtitle || '';
-  $('t-date').textContent = g.date || '';
-  $('t-time').textContent = g.time || '';
-  $('t-venue').textContent = g.venue || '';
-  $('t-seats').textContent = g.seats || '';
-  $('t-note').textContent = g.note || '';
-  const link = $('t-link');
-  if (g.link && g.link.url) { link.href = g.link.url; link.textContent = g.link.label || 'View the tickets'; link.classList.remove('hidden'); }
-  else link.classList.add('hidden');
-  show('s-ticket');
-  const first = await profile.storyComplete(storyKisses);
-  if (first) setTimeout(() => toast('Unlocked: Christmas velvet gown 🎄'), 2500);
+// ---------------------------------------------------------------- finale
+async function finale() {
+  const s = newScene('night', 56); song('sunny', .34); quit(); const y = HU * .72; [[46, 150], [120, 96], [270, 100], [344, 158], [195, 60]].forEach(([x, yy], i) => { const l = spr('t-lantern', x, yy + 40, 40, 'float'); l.el.firstChild.style.animationDelay = -i * .7 + 's'; });
+  spr('t-lily', 278, y + 24, 170); spr('t-pad', 96, y + 24, 160); const f = spr('f-tie-o', 278, y, 124, 'bob'), a = spr(amyS(), 96, y, 116, 'bob');
+  await s.wait(700); await talk(f, [['f-tie-o', 'Oh! You found me.'], ['f-tie-n', 'I’m just a normal frog. In a normal tie.'], ['f-tie-s', '…']], { voice: 'croak3' }); f.set('f-tie-k');
+  const b = btn('Hold to kiss', HU - 92, () => {}, 'beat'), bar = el('bar', 95, HU - 128, 200, '<i></i>').firstChild; let k = 0, hold = false, done = false;
+  const dn = (e) => { e.preventDefault(); hold = true; }; b.onclick = null; b.addEventListener('pointerdown', dn); s.on(window, 'pointerup', () => { hold = false; }); s.on(window, 'pointercancel', () => { hold = false; }); s.on(window, 'keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') hold = true; }); s.on(window, 'keyup', () => { hold = false; }); b.oncontextmenu = (e) => e.preventDefault();
+  await new Promise((ok) => s.loop((dt) => { k = Math.max(0, Math.min(1, k + (hold ? dt / 2 : -dt / 1.2))); bar.style.width = k * 100 + '%'; a.set(k > .1 ? amyS('kiss') : amyS()); a.pos(96 + k * 104, y); if (hold && Math.random() < .25) burst(190 + rnd(-40, 60), y - rnd(60, 140), 'heart', 1); if (k >= 1 && !done) { done = true; ok(); return false; } }));
+  b.remove(); bar.parentNode.remove(); duck(2600); play('mwah'); burst(240, y - 80, 'heart', 40, { v: 1.8 }); f.anim('squish'); await s.wait(900); play('oops'); f.set('f-tie-o').anim('shake'); await s.wait(600); f.anim('shake'); a.move(96, y, 500); a.set(amyS()); await s.wait(700);
+  const fl = el('flash', null, null, null); fl.animate([{ opacity: 0 }, { opacity: 1 }, { opacity: 1 }, { opacity: 0 }], { duration: 1500, fill: 'forwards' }); play('bell'); burst(278, y - 70, 'star', 60, { v: 2 }); await s.wait(620); f.el.remove(); const p = spr('ethan-idle', 278, y, 138, 'bob'); a.set(amyS('happy')); await s.wait(800); play('yay'); confetti(3); p.anim('jump'); await s.wait(1300);
+  const L = gift.ethanLines || []; await talk(p, L.map((t, i) => [i % 2 ? 'ethan-idle' : 'ethan-happy', esc(t)]), { voice: 'hello' });
+  // ---- the present: Sir Toast ate it
+  p.set('ethan-idle'); await p.move(330, y, 500); a.move(58, y, 500); a.set(amyS()); const t = spr('f-toast-s', 195, HU + 260, 170).z(8); await t.move(195, HU - 74, 700); t.el.classList.add('bob'); spr('t-pad', 195, HU - 48, 230).z(7);
+  await talk(t, [['f-toast-o', 'About the present.'], ['f-toast-s', 'It was very shiny. I thought it was a crisp.'], ['f-toast-o', 'I’ve eaten it.']], { y: y - 172 });
+  const tip = txt('Tickle his belly!', y - 245, 30, '#fff'), bb = el('bar', 75, y - 204, 240, '<i></i>').firstChild; t.set('f-toast-n'); let q = 0, lx = null, ly = 0, snd = 0;
+  await new Promise((ok) => { const z = el('', null, null, null); z.style.cssText = 'inset:35% -50vw 0;z-index:12;touch-action:none;cursor:grab'; const add = (d) => { if (q >= 1) return; q += d; bb.style.width = Math.min(q, 1) * 100 + '%'; t.el.style.transform = `scale(${1 + q * .34},${1 + q * .2}) rotate(${Math.sin(q * 60) * 3}deg)`; t.set(q > .66 ? 'f-toast-o' : q > .08 ? 'f-toast-h' : 'f-toast-n'); const now = performance.now(); if (now - snd > 420) { snd = now; play(q > .5 ? 'gurgle' : 'giggle', { rate: 1.3 - q * .5 }); burst(lx ?? 195, ly || HU - 110, q > .5 ? 'bub' : 'heart', 3); } if (q > .5) tip.textContent = q > .82 ? 'Uh oh…' : 'Keep going!'; if (q >= 1) { z.remove(); ok(); } };
+    z.onpointerdown = (e) => { [lx, ly] = pt(e); add(.02); }; z.onpointermove = (e) => { if (lx == null || (e.pointerType === 'mouse' && !e.buttons)) return; const [x, yy] = pt(e); add(Math.min(Math.hypot(x - lx, yy - ly), 40) / 1900); lx = x; ly = yy; }; });
+  tip.remove(); bb.parentNode.remove(); song(''); t.set('f-toast-s').anim('shake'); play('gurgle', { rate: .7 }); await s.wait(900); play('burp', { rate: .82 }); t.set('f-toast-h'); t.el.style.transition = 'transform .25s'; t.el.style.transform = 'scale(1.1,.86)'; const sh = el('', null, HU * .3, null, 'BUUURP!'); sh.className = 'shout'; s.el.classList.add('quake'); burst(195, HU - 150, 'bub', 40, { up: 1, v: 2.4 }); if (navigator.vibrate) navigator.vibrate([200, 60, 300]);
+  await s.wait(1200); s.el.classList.remove('quake'); t.el.style.transform = ''; song('party'); save.ended = true; store(); ticket();
+}
+function ticket() {
+  confetti(8); play('ting'); const g = gift, row = (n, v) => (filled(v) ? `<div><dt>${n}</dt><dd>${esc(v)}</dd></div>` : ''); el('veil', null, null, null);
+  const ok = filled(g.title), t = el('', null, HU * .12, null, `<div class="top">FOR AMY<b>${ok ? esc(g.title) : 'Ticket goes here'}</b>${filled(g.subtitle) ? esc(g.subtitle) : ''}</div><div class="bot"><dl>${ok ? row('Date', g.date) + row('Time', g.time) + row('Where', g.venue) + row('Seats', g.seats) : '<div><dt>Date</dt><dd>soon</dd></div><div><dt>Where</dt><dd>somewhere good</dd></div>'}</dl>${filled(g.note) ? `<em>${esc(g.note)}</em>` : ''}</div>`); t.className = 'tick';
+  setTimeout(() => { if (!scene.el.contains(t)) return; bubble('You’re welcome. *hic*', 195, HU - 215, 4000).style.zIndex = 33; }, 1700);
+  const more = filled(g.letter) ? btn('One more thing…', HU - 132, () => { more.remove(); play('paper'); t.remove(); const c = el('card pop', null, HU * .1, null, `<div class="letter">${esc(g.letter)}</div>`); c.style.background = '#fffaf0'; }, 'lil') : null; if (more) more.style.zIndex = 34;
+  const b = btn('Back to the party', HU - 66, () => map(), 'sm wht'); b.style.zIndex = 34;
 }
 
-// ------------------------------------------------ game over
-async function gameOver(run) {
-  hud(false);
-  $('over-title').textContent = run.score > 600 ? 'What a run!' : run.kisses > 3 ? 'So many kisses!' : 'Splash!';
-  $('over-score').textContent = fmt(run.score);
-  $('over-stats').innerHTML = [
-    ['Rows', run.distance], ['Kisses', run.kisses], ['Golden', run.golden], ['Combo', '×' + (1 + 0.5 * Math.max(0, Math.min(run.bestCombo - 1, 8)))],
-  ].map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('');
-  $('over-best').classList.add('hidden');
-  $('over-levelup').classList.add('hidden');
-  const bar = $('over-bar');
-  const lvBefore = profile.lv;
-  bar.style.transition = 'none';
-  bar.style.width = (100 * lvBefore.into / lvBefore.need) + '%';
-  $('over-level').textContent = `Level ${lvBefore.level}`;
-  $('over-xp').textContent = '';
-  show('s-over');
-  const res = await profile.submitRun(run);
-  $('over-xp').textContent = `+${res.xpGained} XP`;
-  $('over-offline').classList.toggle('hidden', profile.online);
-  if (run.score > res.bestBefore && run.score > 0) { $('over-best').classList.remove('hidden'); $('over-best').textContent = res.rank === 1 ? 'New best! Top of the leaderboard 👑' : 'New personal best! ✨'; }
-  void bar.offsetWidth;
-  bar.style.transition = '';
-  const after = res.after;
-  if (after.level > res.before.level) {
-    bar.style.width = '100%';
-    setTimeout(() => {
-      bar.style.transition = 'none'; bar.style.width = '0%'; void bar.offsetWidth; bar.style.transition = '';
-      bar.style.width = (100 * after.into / after.need) + '%';
-      $('over-level').textContent = `Level ${after.level}`;
-      const lu = $('over-levelup');
-      lu.innerHTML = `Level up! You're now a <b>${titleFor(after.level)}</b>` + (res.newUnlocks.length ? `<br>Unlocked: ${res.newUnlocks.map(unlockName).join(', ')}` : '');
-      lu.classList.remove('hidden');
-      audio.levelUp();
-    }, 1000);
-  } else bar.style.width = (100 * after.into / after.need) + '%';
-}
-
-// ------------------------------------------------ profile / wardrobe
-let profTab = 'outfit';
-function drawAmyOn(cv, o) {
-  const c = cv.getContext('2d');
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, cv.width, cv.height);
-  const s = Math.min(cv.width * 0.8, cv.height * 0.72);
-  drawAmy(c, cv.width / 2, cv.height * 0.97, s, 1, o);
-}
-function openProfile() {
-  const lv = profile.lv;
-  $('prof-level').textContent = `Level ${lv.level}`;
-  $('prof-title').textContent = profile.title;
-  $('prof-bar').style.width = (100 * lv.into / lv.need) + '%';
-  $('prof-xp').textContent = `${fmt(lv.into)} / ${fmt(lv.need)} XP to level ${lv.level + 1}`;
-  drawAmyOn($('prof-amy'), look());
-  renderProfTab();
-  show('s-profile');
-}
-function renderProfTab() {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === profTab));
-  const body = $('prof-body');
-  if (profTab === 'stats') {
-    const s = profile.stats;
-    const mins = Math.round(s.playSeconds / 60);
-    body.innerHTML = `<div class="stats">${[
-      ['Best score', fmt(s.bestScore)], ['Frogs kissed', fmt(s.kisses)], ['Golden frogs', s.golden], ['Furthest', `${s.furthest} rows`],
-      ['Runs', s.runs], ['Best combo', s.bestCombo], ['Dragonflies', s.dragonflies], ['Splashes', s.splashes],
-      ['Total score', fmt(s.totalScore)], ['Time played', mins < 60 ? `${mins} min` : `${(mins / 60).toFixed(1)} h`],
-      ['Story', s.storyDone ? 'Completed ♡' : 'Not yet'], ['Total XP', fmt(profile.data.xp)],
-    ].map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('')}</div>`;
-    return;
-  }
-  const items = PROG.unlocks.filter((u) => u.type === profTab);
-  body.innerHTML = '<div class="grid"></div>';
-  const grid = body.firstChild;
-  for (const u of items) {
-    const owned = isUnlocked(u, profile.level, profile.stats.storyDone);
-    const on = profile.equipped[u.type] === u.id;
-    const b = document.createElement('button');
-    b.className = 'item' + (on ? ' on' : '') + (owned ? '' : ' locked');
-    const name = u.type === 'outfit' ? OUTFITS[u.id].name : u.type === 'tiara' ? TIARAS[u.id].name : PROG.trails[u.id];
-    if (u.type === 'trail') {
-      b.innerHTML = `<div style="font-size:38px;height:80px;line-height:80px">${{ hearts: '💗', sparkles: '✨', petals: '🌸', bubbles: '🫧', stars: '⭐' }[u.id]}</div>${name}`;
-    } else {
-      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 160;
-      b.appendChild(cv); b.appendChild(document.createTextNode(name));
-      drawAmyOn(cv, { ...look(), [u.type]: u.id });
-    }
-    if (!owned) { const l = document.createElement('span'); l.className = 'lock'; l.textContent = u.story ? 'Story' : `Lv ${u.level}`; b.appendChild(l); }
-    b.addEventListener('click', async () => {
-      if (!owned) { toast(u.story ? 'Finish Story mode to unlock 🎄' : `Reach level ${u.level} to unlock`); return; }
-      audio.click();
-      await profile.equip(u.type, u.id);
-      openProfile();
-      if (scene.kind === 'title') scene.obj.pond.look = look();
-    });
-    grid.appendChild(b);
-  }
-}
-document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => { profTab = t.dataset.tab; audio.click(); renderProfTab(); }));
-
-async function openBoard(back = 's-title') {
-  boardBack = back;
-  show('s-board');
-  const ol = $('board');
-  ol.innerHTML = '<li class="empty">Loading…</li>';
-  const { online, rows } = await fetchLeaderboard();
-  $('board-offline').classList.toggle('hidden', online);
-  if (!rows.length) { ol.innerHTML = '<li class="empty">No scores yet. Play Endless to get on the board!</li>'; return; }
-  ol.innerHTML = rows.map((r, i) => {
-    const d = new Date(r.at);
-    const when = isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    const me = r.name.toLowerCase() === profile.name.toLowerCase();
-    return `<li class="${me ? 'me' : ''}"><span class="rk">${i === 0 ? '👑' : i + 1}</span><span class="nm">${esc(r.name)}<small>Lv ${r.level} · ${r.kisses} kisses · ${when}</small></span><span class="sc">${fmt(r.score)}</span></li>`;
-  }).join('');
-}
-let boardBack = 's-title';
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// ------------------------------------------------ buttons
-const on = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); audio.unlock(); audio.click(); fn(); });
-on('b-story', startIntro);
-on('b-endless', startEndless);
-on('b-profile', openProfile);
-on('b-board', () => openBoard('s-title'));
-on('b-rename', () => { $('name-input').value = ''; show('s-name'); });
-on('b-name-ok', () => setName($('name-input').value));
-document.querySelectorAll('[data-name]').forEach((b) => b.addEventListener('click', () => { audio.unlock(); setName(b.dataset.name); }));
-document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { audio.click(); if (b.closest('#s-board') && boardBack === 's-over') show('s-over'); else titleScene(); }));
-on('btn-pause', () => setPaused(true));
-on('b-resume', () => setPaused(false));
-on('b-restart', () => { setPaused(false); scene.kind === 'endless' ? startEndless() : startStory(); });
-on('b-quit', () => { setPaused(false); titleScene(); });
-on('b-again', startEndless);
-on('b-over-menu', titleScene);
-on('b-over-board', () => openBoard('s-over'));
-on('b-replay', () => startGift(storyKisses));
-on('b-t-endless', startEndless);
-on('b-t-menu', titleScene);
-function soundChips() {
-  for (const id of ['b-music', 'b-music2']) $(id).classList.toggle('off', !audio.musicOn);
-  for (const id of ['b-sfx', 'b-sfx2']) $(id).classList.toggle('off', !audio.sfxOn);
-}
-for (const id of ['b-music', 'b-music2']) on(id, () => { audio.setMusic(!audio.musicOn); soundChips(); });
-for (const id of ['b-sfx', 'b-sfx2']) on(id, () => { audio.setSfx(!audio.sfxOn); soundChips(); });
-soundChips();
-
-function setPaused(p) {
-  if (!scene || (scene.kind !== 'story' && scene.kind !== 'endless')) return;
-  paused = p;
-  show(...(p ? ['s-pause'] : []));
-}
-
-async function setName(n) {
-  n = (n || '').trim().slice(0, 16);
-  if (!n) return;
-  localStorage.setItem('fp.name', n);
-  profile = new Profile(n);
-  await profile.load();
-  titleScene();
-}
-
-// ------------------------------------------------ input
-let touch = null;
-const pondScene = () => scene && (scene.kind === 'story' || scene.kind === 'endless') && !paused;
-const pond = () => scene.obj.pond;
-canvas.addEventListener('pointerdown', (e) => {
-  audio.unlock();
-  if (dlg) { advance(); return; }
-  if (scene && scene.kind === 'gift') { canvas.setPointerCapture(e.pointerId); scene.obj.down(e.clientX, e.clientY); return; }
-  if (!pondScene()) return;
-  touch = { x: e.clientX, y: e.clientY, fired: false };
-  canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (scene && scene.kind === 'gift') { scene.obj.move(e.clientX, e.clientY); return; }
-  if (!touch || touch.fired || !pondScene()) return;
-  const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
-  if (Math.hypot(dx, dy) > 26) { touch.fired = true; swipe(dx, dy); }
-});
-const end = (e) => {
-  if (scene && scene.kind === 'gift') { scene.obj.up(); return; }
-  if (touch && !touch.fired && pondScene()) pond().hop(0, 1);
-  touch = null;
-};
-canvas.addEventListener('pointerup', end);
-canvas.addEventListener('pointercancel', () => { touch = null; if (scene && scene.kind === 'gift') scene.obj.up(); });
-function swipe(dx, dy) {
-  if (Math.abs(dx) > Math.abs(dy)) pond().hop(Math.sign(dx), 0);
-  else pond().hop(0, dy < 0 ? 1 : -1);
-}
-window.addEventListener('keydown', (e) => {
-  audio.unlock();
-  if (dlg && (e.key === ' ' || e.key === 'Enter')) { advance(); e.preventDefault(); return; }
-  if (e.key === 'Escape' || e.key === 'p') { if (scene && (scene.kind === 'story' || scene.kind === 'endless')) setPaused(!paused); return; }
-  if (!pondScene()) return;
-  const k = e.key.toLowerCase();
-  const m = { arrowup: [0, 1], w: [0, 1], ' ': [0, 1], arrowdown: [0, -1], s: [0, -1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] }[k];
-  if (m) { e.preventDefault(); if (!e.repeat) pond().hop(m[0], m[1]); }
-});
-['pointerdown', 'touchend', 'click'].forEach((ev) => document.addEventListener(ev, () => { audio.unlock(); if (scene && scene.kind === 'title' && !audio.track) audio.playMusic('pond'); }, { capture: true }));
-document.addEventListener('gesturestart', (e) => e.preventDefault());
-
-// ------------------------------------------------ loop
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  requestAnimationFrame(frame);
-  if (!scene) return;
-  try {
-    if (!paused) scene.obj.update(dt);
-    scene.obj.render(ctx, W, H);
-  } catch (e) {
-    if (!frame.warned) { frame.warned = true; console.error(e); }
-  }
-}
-
-// ------------------------------------------------ boot
-(async function boot() {
-  await loadProgression();
-  gift = await fetchGift();
-  const name = localStorage.getItem('fp.name');
-  profile = new Profile(name || 'Amy');
-  await profile.load();
-  titleScene();
-  if (!name) show('s-name');
-  // debug/test shortcuts: #gift jumps to the present, #ending to the last frog
-  if (location.hash === '#gift') startGift(0);
-  if (location.hash === '#ending') { startStory(); const p = scene.obj.pond; p.player.row = 19; p.player.x = 4; p.cam = 15; }
-  requestAnimationFrame(frame);
+// ---------------------------------------------------------------- boot
+(async () => {
+  const names = await (await fetch('img/index.json')).json(); let n = 0; const total = names.length + 36, step = () => { $('#load i').style.width = Math.min(100, ++n / total * 100) + '%'; };
+  const keep = (window.__imgs = []); const imgs = Promise.all(names.map((k) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = () => { step(); r(); }; i.src = `img/${k}.webp`; keep.push(i); })));
+  const g = fetch('gift.json', { cache: 'no-cache' }).then((r) => r.json()).catch(() => ({})); await Promise.all([imgs, preload(step), document.fonts.ready]); gift = await g;
+  addEventListener('pointerdown', unlock, true); addEventListener('touchend', unlock, true); addEventListener('keydown', unlock, true);
+  $('#snd').onclick = () => $('#snd').classList.toggle('off', toggle()); document.addEventListener('gesturestart', (e) => e.preventDefault()); document.addEventListener('contextmenu', (e) => e.preventDefault());
+  const go = { '#map': map, '#finale': finale, '#ticket': () => { newScene('night', 56); ticket(); }, '#outfits': () => wardrobe() }[location.hash]; const gm = location.hash.slice(1); go ? go() : GAMES[gm] ? start(gm) : title();
+  $('#load').style.opacity = 0; setTimeout(() => $('#load').remove(), 400);
 })();

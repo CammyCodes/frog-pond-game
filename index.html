@@ -1,175 +1,23 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#3aa6b4">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Frog Pond">
-  <meta name="robots" content="noindex">
-  <title>Princess Amy &amp; the Frog Pond</title>
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffd9ea">
+<title>Amy &amp; the Frog Party</title>
+<link rel="icon" href="img/f-berry-n.webp">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <canvas id="game"></canvas>
-
-  <!-- HUD -->
-  <div id="hud" class="hidden">
-    <button id="btn-pause" class="hud-btn" aria-label="Pause">❚❚</button>
-    <div id="hud-mid"></div>
-    <div id="hud-right"></div>
-  </div>
-  <div id="combo" class="hidden"></div>
-  <div id="toast" class="hidden"></div>
-  <div id="hint" class="hidden">Tap to hop forward · swipe to hop sideways or back</div>
-
-  <!-- title -->
-  <section id="s-title" class="screen">
-    <div class="title-card">
-      <div class="logo-small">Princess Amy</div>
-      <h1 class="logo">&amp; the Frog Pond</h1>
-      <p class="tag">a little game, made with love</p>
-      <button class="btn primary" id="b-story">Story ♡</button>
-      <button class="btn" id="b-endless">Endless</button>
-      <div class="row">
-        <button class="btn small" id="b-profile">Wardrobe &amp; stats</button>
-        <button class="btn small" id="b-board">Leaderboard</button>
-      </div>
-      <div class="row sound">
-        <button class="chip" id="b-music">♫ Music</button>
-        <button class="chip" id="b-sfx">♪ Sounds</button>
-      </div>
-      <p class="who">Playing as <b id="who-name">Amy</b> · <a href="#" id="b-rename">change</a></p>
-    </div>
-  </section>
-
-  <!-- name -->
-  <section id="s-name" class="screen hidden">
-    <div class="card">
-      <h2>Who's playing?</h2>
-      <div class="row">
-        <button class="btn" data-name="Amy">Amy 👑</button>
-        <button class="btn" data-name="Ethan">Ethan</button>
-      </div>
-      <input id="name-input" maxlength="16" placeholder="or type a name" autocomplete="off">
-      <button class="btn primary" id="b-name-ok">Let's go</button>
-    </div>
-  </section>
-
-  <!-- story intro -->
-  <section id="s-intro" class="screen hidden">
-    <div class="card storybook">
-      <div id="intro-text"></div>
-      <button class="btn primary" id="b-intro-next">Next</button>
-    </div>
-  </section>
-
-  <!-- dialogue -->
-  <div id="dialogue" class="hidden">
-    <div class="who" id="dlg-who">Ethan</div>
-    <div class="text" id="dlg-text"></div>
-    <div class="dlg-foot"><span id="dlg-more">tap ▸</span><button class="btn primary hidden" id="dlg-btn">Open my present 🎁</button></div>
-  </div>
-
-  <!-- pause -->
-  <section id="s-pause" class="screen hidden">
-    <div class="card">
-      <h2>Paused</h2>
-      <button class="btn primary" id="b-resume">Resume</button>
-      <button class="btn" id="b-restart">Restart</button>
-      <button class="btn" id="b-quit">Menu</button>
-      <div class="row sound">
-        <button class="chip" id="b-music2">♫ Music</button>
-        <button class="chip" id="b-sfx2">♪ Sounds</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- game over -->
-  <section id="s-over" class="screen hidden">
-    <div class="card">
-      <h2 id="over-title">Splash!</h2>
-      <div class="big-score" id="over-score">0</div>
-      <div class="badge hidden" id="over-best">New best! ✨</div>
-      <div class="stat-row" id="over-stats"></div>
-      <div class="xp">
-        <div class="xp-top"><span id="over-level">Level 1</span><span id="over-xp">+0 XP</span></div>
-        <div class="bar"><i id="over-bar"></i></div>
-        <div class="levelup hidden" id="over-levelup"></div>
-      </div>
-      <div class="offline hidden" id="over-offline">Saved on this device.</div>
-      <button class="btn primary" id="b-again">Play again</button>
-      <div class="row">
-        <button class="btn small" id="b-over-board">Leaderboard</button>
-        <button class="btn small" id="b-over-menu">Menu</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- profile -->
-  <section id="s-profile" class="screen hidden">
-    <div class="card wide">
-      <button class="close" data-close>✕</button>
-      <div class="prof-head">
-        <canvas id="prof-amy" width="160" height="200"></canvas>
-        <div>
-          <div class="lvl" id="prof-level">Level 1</div>
-          <div class="title-name" id="prof-title">Pond Princess</div>
-          <div class="bar"><i id="prof-bar"></i></div>
-          <div class="small" id="prof-xp">0 / 100 XP</div>
-        </div>
-      </div>
-      <div class="tabs">
-        <button class="tab on" data-tab="outfit">Outfits</button>
-        <button class="tab" data-tab="tiara">Tiaras</button>
-        <button class="tab" data-tab="trail">Trails</button>
-        <button class="tab" data-tab="stats">Stats</button>
-      </div>
-      <div id="prof-body"></div>
-    </div>
-  </section>
-
-  <!-- leaderboard -->
-  <section id="s-board" class="screen hidden">
-    <div class="card">
-      <button class="close" data-close>✕</button>
-      <h2>Leaderboard</h2>
-      <ol id="board"></ol>
-      <div class="offline hidden" id="board-offline">Showing scores saved on this device.</div>
-    </div>
-  </section>
-
-  <!-- the ticket -->
-  <section id="s-ticket" class="screen hidden">
-    <div class="ticket" id="ticket">
-      <div class="t-main">
-        <div class="t-kicker">A Christmas present for Amy</div>
-        <div class="t-admit">ADMIT TWO</div>
-        <h2 id="t-title">The Show</h2>
-        <div class="t-sub" id="t-sub"></div>
-        <div class="t-grid">
-          <div><span>Date</span><b id="t-date"></b></div>
-          <div><span>Time</span><b id="t-time"></b></div>
-          <div class="full"><span>Venue</span><b id="t-venue"></b></div>
-          <div class="full"><span>Seats</span><b id="t-seats"></b></div>
-        </div>
-      </div>
-      <div class="t-stub"><span>N° 0001</span><span class="heart">♡</span></div>
-    </div>
-    <p class="t-note" id="t-note"></p>
-    <a class="btn primary hidden" id="t-link" target="_blank" rel="noopener"></a>
-    <div class="row">
-      <button class="btn small" id="b-replay">Unwrap again</button>
-      <button class="btn small" id="b-t-endless">Play Endless</button>
-      <button class="btn small" id="b-t-menu">Menu</button>
-    </div>
-  </section>
-
-  <div id="rotate" class="hidden">Turn your phone upright to play 🐸</div>
-  <script type="module" src="js/main.js"></script>
+<div id="bg" class="day"></div>
+<div id="stage"></div>
+<canvas id="fx"></canvas>
+<button id="snd" aria-label="Sound on or off">♪</button>
+<div id="load"><img src="img/f-berry-n.webp" alt=""><b>waking the frogs…</b><div><i></i></div></div>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
